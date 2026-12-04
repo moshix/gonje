@@ -171,13 +171,37 @@ func wordsAre(w []string, want ...string) bool {
 	return true
 }
 
+// echoMax is the most characters of a remote's word an error answer
+// repeats.
+const echoMax = 16
+
+// echoWord is a word of the remote's command as an error answer repeats
+// it: anything that is not printable ASCII becomes '.' (the text came from
+// another node and goes back into an NMR and onto its operator's screen)
+// and it is cut to echoMax characters.
+func echoWord(w string) string {
+	r := []rune(strings.Map(func(c rune) rune {
+		if c < 0x20 || c > 0x7E {
+			return '.'
+		}
+		return c
+	}, w))
+	if len(r) > echoMax {
+		r = r[:echoMax]
+	}
+	return string(r)
+}
+
 // fmtInvalidCommand is RSCS's DMT201E "Invalid command command" (MC p.42),
-// the answer to a verb gonje does not know.
-func fmtInvalidCommand(cmd string) string { return "Invalid command " + cmd }
+// the answer to a verb gonje does not know (no command at all: "Invalid
+// command", without a trailing blank).
+func fmtInvalidCommand(cmd string) string {
+	return strings.TrimSpace("Invalid command " + echoWord(cmd))
+}
 
 // fmtInvalidKeyword is RSCS's DMT204E "Invalid keyword keyword" (MC p.42),
 // the answer to a known verb with operands it does not take.
-func fmtInvalidKeyword(kw string) string { return "Invalid keyword " + kw }
+func fmtInvalidKeyword(kw string) string { return "Invalid keyword " + echoWord(kw) }
 
 // badQueryWord picks the word an "Invalid keyword" answer to a query names:
 // the first operand that is no keyword and not in a name slot (the first
@@ -211,11 +235,21 @@ func (n *Node) answer(m *records.NMR) []string {
 		lines = n.answerCommand(strings.TrimSpace(m.Text()))
 	}
 	for i, l := range lines {
-		if len(l) > answerWidth {
-			lines[i] = l[:answerWidth]
-		}
+		lines[i] = cutColumns(l, answerWidth)
 	}
 	return lines
+}
+
+// cutColumns cuts l to at most width characters, on a rune boundary (a
+// node or file name from the configuration may hold non-ASCII text).
+func cutColumns(l string, width int) string {
+	if len(l) <= width {
+		return l // bytes >= runes: nothing to cut
+	}
+	if r := []rune(l); len(r) > width {
+		return string(r[:width])
+	}
+	return l
 }
 
 // topo is one snapshot of the node's links and routes, read once per

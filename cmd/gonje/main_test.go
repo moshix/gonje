@@ -209,8 +209,8 @@ func TestBatchEndToEnd(t *testing.T) {
 	if rc := runBatch(job("cmd", "NODEB", "Q", "SYS"), cfg, logx.Discard(), &out, opts); rc != 0 {
 		t.Fatalf("cmd rc %d:\n%s", rc, out.String())
 	}
-	if !strings.Contains(res.String(), "NJE node") || strings.Contains(res.String(), "from NODEB") ||
-		!strings.Contains(out.String(), "response line(s) from NODEB") || strings.Contains(out.String(), "NJE node") {
+	if !strings.Contains(res.String(), "link found") || strings.Contains(res.String(), "from NODEB") ||
+		!strings.Contains(out.String(), "response line(s) from NODEB") || strings.Contains(out.String(), "link found") {
 		t.Fatalf("cmd stdout:\n%s\nstderr:\n%s", res.String(), out.String())
 	}
 
@@ -536,7 +536,7 @@ func TestBatchQuietByDefault(t *testing.T) {
 	if stderr.Len() != 0 {
 		t.Fatalf("stderr not empty:\n%s", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "NJE node") || strings.Contains(stdout.String(), "gonje:") {
+	if !strings.Contains(stdout.String(), "link found") || strings.Contains(stdout.String(), "gonje:") {
 		t.Fatalf("stdout:\n%s", stdout.String())
 	}
 	// Errors are still printed.

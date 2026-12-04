@@ -55,6 +55,8 @@ func TestAnswerIBMFormats(t *testing.T) {
 		{"Q LINK", linksHdr + "|NODEA    active     TCPNJE   ...  ...      ...      fifo|1 link found"},
 		{"Q S L CONN", "0 links found"},
 		{"Q LINKS CONNECT", "0 links found"},
+		{"Q LINKS CONN", "0 links found"},
+		{"Q LINK CONN", "0 links found"},
 		{"Q S A", "0 links found"},
 		{"Q S NODE", nodesHdr + "|" + rowA + "|" + rowC + "|2 nodes found"},
 		{"Q NODEA", linksHdr + "|NODEA    active     TCPNJE   ...  ...      ...      fifo"},
@@ -85,7 +87,7 @@ func TestAnswerIBMFormats(t *testing.T) {
 			}
 		}
 	}
-	if l := n.answerCommand("  "); len(l) != 1 || l[0] != "Invalid command " {
+	if l := n.answerCommand("  "); len(l) != 1 || l[0] != "Invalid command" {
 		t.Fatalf("empty %q", l)
 	}
 	if l := n.answer(&records.NMR{Flag: 0xA0, Type: records.NMRTypeFormatted, Msg: []byte{1}}); len(l) != 1 ||
@@ -135,7 +137,7 @@ func TestRSCSFormatters(t *testing.T) {
 	if strings.Index(lh[0], "Line") != 29 || strings.Index(lh[1], "Addr") != 29 {
 		t.Fatalf("links header %q", lh)
 	}
-	if len(nh[0]) != answerWidth || strings.Index(nh[0], "Alternate") != 54 || strings.Index(nh[1], "Link") != 54 {
+	if len(nh[0]) != answerWidth || strings.Index(nh[0], "Alternate") != 54 || strings.LastIndex(nh[1], "Link") != 54 {
 		t.Fatalf("nodes header %q", nh)
 	}
 }
@@ -170,5 +172,28 @@ func TestRSCSDisplay(t *testing.T) {
 		if got := n.rscsDisplay(c.m, clean(c.m.Text())); got != c.want {
 			t.Errorf("%q: got %q, want %q", c.m.Text(), got, c.want)
 		}
+	}
+}
+
+// TestAnswerEchoAndWidth: an error answer repeats at most 16 printable
+// ASCII characters of the remote's word, and the 63-column cut never
+// splits a rune.
+func TestAnswerEchoAndWidth(t *testing.T) {
+	n := answerTestNode()
+	if l := n.answerCommand("ABCDEFGHIJKLMNOPQRSTUVWXYZ"); len(l) != 1 || l[0] != "Invalid command ABCDEFGHIJKLMNOP" {
+		t.Fatalf("long verb %q", l)
+	}
+	if l := n.answerCommand("Q S X\x1b[2J\u00e9"); len(l) != 1 || l[0] != "Invalid keyword X.[2J." {
+		t.Fatalf("control characters %q", l)
+	}
+	if l := n.answerCommand("\u00a2\u00ac"); len(l) != 1 || l[0] != "Invalid command .." {
+		t.Fatalf("non-ASCII verb %q", l)
+	}
+	long := strings.Repeat("\u00e9", 70)
+	if got := cutColumns(long, answerWidth); got != strings.Repeat("\u00e9", answerWidth) {
+		t.Fatalf("cut %d runes", len([]rune(got)))
+	}
+	if got := cutColumns("short", answerWidth); got != "short" {
+		t.Fatalf("%q", got)
 	}
 }
