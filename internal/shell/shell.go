@@ -223,13 +223,16 @@ func dumpSegs(l string) Line {
 // FormatEvent renders an event as logical lines (wrapped to the screen
 // width only when drawn):
 //
-//	08:51:02 MSG  < NODEB from NODEA/ALICE to BOB: hello
+//	08:51:02 MSG  < NODEB From NODEA (ALICE): hello
 //	  0000  E3 C5 ...                       (L3 dump lines)
+//
+// A received message or response shows its Display text, z/VM RSCS's
+// "From NODE: " / "From NODE (USER): " form (link.Event.Shown).
 func FormatEvent(ev link.Event) []Line {
 	tag, color := eventStyle(ev.Kind)
 	head := SegLine(Seg{ev.Time.Format("15:04:05") + " ", Dim},
 		Seg{fmt.Sprintf("%-4s %s ", tag, direction(ev.Kind)), color},
-		Seg{nodeLabel(ev), Bold}, Seg{" " + ev.Text, color})
+		Seg{nodeLabel(ev), Bold}, Seg{" " + ev.Shown(), color})
 	head.Color, head.Cont = color, "         "
 	out := []Line{head}
 	for _, l := range ev.Lines {

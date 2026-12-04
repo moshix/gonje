@@ -250,10 +250,12 @@ func (b *batch) fail(s string) int {
 // inbound traffic stay on stderr. A variable so tests can capture it.
 var batchStdout io.Writer = os.Stdout
 
-// responseBody returns the message text of an inbound event, without
-// the "from NODE[/USER] to USER: " prefix the node puts in front.
+// responseBody returns the message text of an inbound event (its
+// link.Event.Shown text), without the header in front: z/VM RSCS's "From
+// NODE: " / "From NODE (USER): " of the display text, or the log text's
+// "from NODE[/USER] to USER: ".
 func responseBody(text string) string {
-	if strings.HasPrefix(text, "from ") {
+	if strings.HasPrefix(text, "From ") || strings.HasPrefix(text, "from ") {
 		if i := strings.Index(text, ": "); i >= 0 {
 			return text[i+2:]
 		}
@@ -268,10 +270,10 @@ func (b *batch) show(ev link.Event) {
 	switch ev.Kind {
 	case link.EvMsgIn, link.EvRspIn, link.EvCmdIn:
 		if ev.Kind == link.EvRspIn && ev.Node == b.j.node {
-			fmt.Fprintln(batchStdout, responseBody(ev.Text))
+			fmt.Fprintln(batchStdout, responseBody(ev.Shown()))
 		} else if batchVerbose {
 			// e.g. NJE38's "Signon of link ... complete" notice
-			fmt.Fprintf(b.out, "%s: %s\n", ev.Node, ev.Text)
+			fmt.Fprintf(b.out, "%s: %s\n", ev.Node, ev.Shown())
 		}
 		if ev.Node == b.j.node && ev.Kind == link.EvRspIn {
 			// Only real responses count (the node classifies a message

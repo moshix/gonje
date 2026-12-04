@@ -103,6 +103,13 @@ func TestFormatEvent(t *testing.T) {
 	if len(l) != 1 || l[0].Text != "08:51:02 MSG  < NODEB from NODEA/ALICE: hello" || l[0].Color != Cyan {
 		t.Fatalf("%+v", l)
 	}
+	// A received message shows its Display text (z/VM RSCS's DMT171I
+	// form), not the log text.
+	e := ev(link.EvMsgIn, 2, "from NODEA/ALICE to BOB: hello")
+	e.Display = "From NODEA (ALICE): hello"
+	if l := FormatEvent(e); l[0].Text != "08:51:02 MSG  < NODEB From NODEA (ALICE): hello" {
+		t.Fatalf("display %q", l[0].Text)
+	}
 	dump := ebcdic.HexDump(bytes.Repeat([]byte{0xC1}, 40))
 	l = FormatEvent(ev(link.EvDump, 3, "-> NMR", dump...))
 	if len(l) != 4 {

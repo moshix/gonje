@@ -54,6 +54,20 @@ type Event struct {
 	HasLine bool     // Line is set
 	Text    string   // one-line summary
 	Lines   []string // optional detail (hex dump lines)
+	// Display is the text as shown to the user when it differs from Text
+	// (the log line): a received message or command response in z/VM
+	// RSCS's form, "From NODE: text" / "From NODE (USER): text". "" =
+	// show Text.
+	Display string
+}
+
+// Shown is the text an operator display shows for ev: Display if set,
+// else Text.
+func (ev Event) Shown() string {
+	if ev.Display != "" {
+		return ev.Display
+	}
+	return ev.Text
 }
 
 // Handler receives everything a session produces. Implementations must be

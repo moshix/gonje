@@ -43,8 +43,10 @@ listener, event bus), internal/shell (classic + split view).
 - NAK X'01' -> stop; X'02'-X'04' -> retry after random backoff.
 - Keepalive: null buffer when link idle `keepalive` seconds; no traffic
   for 3x keepalive -> link declared dead and dropped.
-- Inbound commands are auto-answered: Q SYS, Q LINKS, Q FILES (response
-  NMR messages); anything else -> "unsupported command" response.
+- Inbound commands are auto-answered in z/VM RSCS / CP form (response
+  NMR messages): Q SYS [LINKS [CONNECT] | ACTIVE | NODES], Q LINKS,
+  Q nodeid, Q NODE nodeid, Q FILES, CPQ NAMES/USERS/TIME/CPLEVEL/LOGMSG;
+  anything else -> "Invalid command X" / "Invalid keyword X".
 - Received files: decode as EBCDIC; if it looks like real text (high
   ratio of printable chars/whitespace) save as ASCII with ASA carriage
   control stripped, else save raw bytes untranslated. Name:

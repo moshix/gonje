@@ -60,7 +60,7 @@ func TestThreeNodeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := c.wait(t, "routed message", 5*time.Second, kindText(link.EvMsgIn, "hello via B"))
-	if !strings.Contains(ev.Text, "from NODEA/ALICE to CARL") {
+	if !strings.Contains(ev.Text, "from NODEA/ALICE to CARL") || ev.Display != "From NODEA (ALICE): hello via B" {
 		t.Fatalf("%+v", ev)
 	}
 	b.wait(t, "forward logged", 5*time.Second, kindText(link.EvStream, "forwarded NMR from NODEA to NODEC via NODEC"))
@@ -69,7 +69,11 @@ func TestThreeNodeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.wait(t, "routed command", 5*time.Second, kindText(link.EvCmdIn, "Q SYS"))
-	a.wait(t, "routed response", 5*time.Second, kindText(link.EvRspIn, "NODEC: gonje"))
+	// NODEC answers with its links table; A shows it as from NODEC.
+	ev = a.wait(t, "routed response", 5*time.Second, kindText(link.EvRspIn, "NODEB    connect"))
+	if !strings.HasPrefix(ev.Display, "From NODEC: NODEB    connect") {
+		t.Fatalf("routed response display %q", ev.Display)
+	}
 
 	data := make([]byte, 20000)
 	rand.New(rand.NewSource(9)).Read(data)

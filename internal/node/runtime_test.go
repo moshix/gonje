@@ -190,9 +190,9 @@ func TestCounters(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.wait(t, "message", 5*time.Second, kindText(link.EvMsgIn, "count me"))
-	a.SendCommand("NODEB", "Q SYS")
-	a.wait(t, "response 1", 5*time.Second, kindText(link.EvRspIn, "NJE node"))
-	a.wait(t, "response 2", 5*time.Second, kindText(link.EvRspIn, "listening"))
+	a.SendCommand("NODEB", "CPQ CPLEVEL")
+	a.wait(t, "response 1", 5*time.Second, kindText(link.EvRspIn, "CPQ: GONJE VERSION"))
+	a.wait(t, "response 2", 5*time.Second, kindText(link.EvRspIn, "CPQ: IPL AT"))
 	p := a.dir + "/c.txt"
 	os.WriteFile(p, []byte("one\ntwo\nthree\n"), 0o644)
 	a.SendFile("NODEB", "BOB", p)
@@ -309,7 +309,10 @@ func TestResponseToCommandingUser(t *testing.T) {
 	a.mu.Unlock()
 	m := records.NewMessages("NODEB", "SYSTEM", "NODEA", "ALICE", "NJE163I TIME=10.55.00 DATE=2026.313")[0]
 	(&handler{n: a.Node}).NMR("NODEB", m)
-	a.wait(t, "response", 5*time.Second, kindText(link.EvRspIn, "NJE163I"))
+	ev := a.wait(t, "response", 5*time.Second, kindText(link.EvRspIn, "NJE163I"))
+	if ev.Display != "From NODEB (SYSTEM): NJE163I TIME=10.55.00 DATE=2026.313" {
+		t.Fatalf("response display %q", ev.Display)
+	}
 	if c := linkCounters(a, "NODEB"); c.RspsIn != 1 {
 		t.Fatalf("responses in %d", c.RspsIn)
 	}
@@ -317,11 +320,18 @@ func TestResponseToCommandingUser(t *testing.T) {
 	// complete", stays a message even with a command pending.
 	m = records.NewMessages("NODEB", "SYSTEM", "NODEA", "*", "Signon of link complete")[0]
 	(&handler{n: a.Node}).NMR("NODEB", m)
-	a.wait(t, "operator message", 5*time.Second, kindText(link.EvMsgIn, "Signon of link complete"))
+	ev = a.wait(t, "operator message", 5*time.Second, kindText(link.EvMsgIn, "Signon of link complete"))
+	if ev.Display != "From NODEB (SYSTEM): Signon of link complete" {
+		t.Fatalf("operator message display %q", ev.Display)
+	}
 	// To another user it stays a message.
 	m = records.NewMessages("NODEB", "SYSTEM", "NODEA", "OTHER", "just a message")[0]
 	(&handler{n: a.Node}).NMR("NODEB", m)
-	a.wait(t, "message", 5*time.Second, kindText(link.EvMsgIn, "just a message"))
+	ev = a.wait(t, "message", 5*time.Second, kindText(link.EvMsgIn, "just a message"))
+	// gonje has no local users: another addressee stays visible.
+	if ev.Display != "From NODEB (SYSTEM) to OTHER: just a message" {
+		t.Fatalf("message display %q", ev.Display)
+	}
 }
 
 // TestStuckDialYieldsToInbound: an own dial that hangs (peer ACKed but

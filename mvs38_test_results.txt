@@ -1,0 +1,64 @@
+gonje MVS 3.8 / NJE38 test, Thu Nov 26 05:39:13 CST 2026
+gonje 0.9.5
+
+=== cmd D T (port 4001) ===
+$ gonje -o local_node=MOSHIX ... remote_host_port=4001 -verbose -w 6 -c cmd HOUCICS D T
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 3.9s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 4.9s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 4.0s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 4.4s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 3.5s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 4.8s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 3.2s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 3.9s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 2.2s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 4.2s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 2.3s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 2.2s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 2.2s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 4.5s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 5.0s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 2.9s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 5.0s
+gonje: error: connect: no signon with HOUCICS: timeout after 1m0s
+exit code: 1   elapsed: 60s
+
+=== cmd D T (port 4002) ===
+$ gonje -o local_node=MOSHIX ... remote_host_port=4002 -verbose -w 6 -c cmd HOUCICS D T
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 3.5s
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 2.7s
+gonje: connected to HOUCICS
+HOUCICS: from HOUCICS to (operator):  Signon of link MOSHIX complete, buffer size=1012
+NJE163I  TIME=06.40.20 DATE=26.330
+gonje: command sent to HOUCICS, waiting for responses
+gonje: 1 response line(s) from HOUCICS
+exit code: 0   elapsed: 8s
+
+=== cmd D A,L (port 4002) ===
+$ gonje -o local_node=MOSHIX ... remote_host_port=4002 -verbose -w 6 -c cmd HOUCICS D A,L
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 2.7s
+gonje: connected to HOUCICS
+HOUCICS: from HOUCICS to (operator):  Signon of link MOSHIX complete, buffer size=1012
+gonje: command sent to HOUCICS, waiting for responses
+gonje: error: no response from HOUCICS within 6s
+exit code: 1   elapsed: 9s
+
+=== msg to HERC01 (port 4002) ===
+$ gonje -o local_node=MOSHIX ... remote_host_port=4002 -verbose -c msg HOUCICS HERC01 hello from gonje on macOS
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 2.1s
+gonje: connected to HOUCICS
+HOUCICS: from HOUCICS to (operator):  Signon of link MOSHIX complete, buffer size=1012
+HOUCICS: from HOUCICS to MOSHE:  User HERC01 not logged on
+gonje: message sent to HOUCICS/HERC01
+exit code: 0   elapsed: 3s
+
+=== send file to HERC01 (port 4002) ===
+$ gonje -o local_node=MOSHIX ... remote_host_port=4002 -verbose -c send /Users/moshe/gonje/outbox/gonje_slide_test.txt HOUCICS HERC01
+gonje: HOUCICS: connect failed: peer sent NAK reason 03 (connect collision), retry in 3.7s
+gonje: connected to HOUCICS
+HOUCICS: from HOUCICS to (operator):  Signon of link MOSHIX complete, buffer size=1012
+gonje: gonje_slide_test.txt sent to HOUCICS/HERC01 (3 records)
+exit code: 0   elapsed: 4s
+
+done; working port was 4002
+interactive: ./bin/gonje-0.9.5-darwin-arm64 -f gonje_mvs38.cnf -log gonje_mvs38.log

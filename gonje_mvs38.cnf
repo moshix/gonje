@@ -1,0 +1,14 @@
+# gonje_mvs38.cnf - interactive gonje as MOSHIX, linked to HOUCICS (NJE38 on MVS 3.8)
+local_node=MOSHIX
+local_IP=127.0.0.1
+local_port=1751
+send_dir=./outbox
+recv_dir=./inbox
+log_level=info
+split_view=yes
+panel_level=2
+
+remote_host_name=HOUCICS
+remote_host_addr=127.0.0.1
+remote_host_port=4002
+remote_keepalive=10

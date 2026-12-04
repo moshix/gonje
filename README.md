@@ -234,8 +234,24 @@ Other lines, comments and their order are kept. The file is replaced
 atomically (through the symlink if it is one) and made 0600 when it
 holds a password.
 
-Incoming `Q SYS`, `Q LINKS` and `Q FILES` are answered automatically.
-Other commands get "unsupported command".
+Incoming commands are answered automatically, the way z/VM RSCS and CP
+answer them (no answer line names our node, each is at most 63
+characters, never an address; IBM's minimum abbreviations work):
+
+| Command | Answer |
+|---|---|
+| `Q SYS`, `Q SYS LINKS`, `Q LINKS` | RSCS links table (`NODEA    connect    TCPNJE   ...  ...      ...      fifo`, `1 link found`) |
+| `Q SYS LINKS CONNECT`, `Q LINKS CONNECT`, `Q SYS ACTIVE` | the same, connected links only |
+| `Q SYS NODES` | RSCS routing table (links and routes) |
+| `Q nodeid [PATH]`, `Q NODE nodeid [PATH]` | its link or node row, `X is the local node`, `Location X is not defined` |
+| `Q FILES` | files received, files queued per link (gonje's own) |
+| `CPQ NAMES`, `USERS [userid]`, `TIME`, `CPLEVEL`, `LOGMSG` | CP's answer behind `CPQ: ` (also `CP Q ...`, `Q TIME`, ...), e.g. `CPQ: TIME IS 15:04:05 UTC FRIDAY 12/04/26` |
+| anything else | `Invalid command X` / `Invalid keyword X` |
+
+Received messages and command responses are shown as RSCS shows them:
+`From NODEA: text` (from a node) and `From NODEA (ALICE): text` (from a
+user); a message for a user other than gonje's own adds `to USER`. The
+log keeps gonje's line with sender and addressee.
 
 ## Links
 

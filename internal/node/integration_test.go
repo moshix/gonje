@@ -142,17 +142,25 @@ func TestIntegrationTwoNodes(t *testing.T) {
 	if !strings.Contains(ev.Text, "NODEA/ALICE") || !strings.Contains(ev.Text, "to BOB") || ev.Level != link.L1 {
 		t.Fatalf("message event %+v", ev)
 	}
+	// Shown as z/VM RSCS shows it (DMT171I); BOB is B's own user.
+	if ev.Display != "From NODEA (ALICE): Hello from A" {
+		t.Fatalf("message display %q", ev.Display)
+	}
 
 	// --- commands with auto-answer ---
 	if err := a.SendCommand("NODEB", "Q SYS"); err != nil {
 		t.Fatal(err)
 	}
 	b.wait(t, "command at B", 5*time.Second, kindText(link.EvCmdIn, "Q SYS"))
-	a.wait(t, "Q SYS response", 5*time.Second, kindText(link.EvRspIn, "NJE node"))
+	ev = a.wait(t, "Q SYS response", 5*time.Second, kindText(link.EvRspIn, "NODEA    connect    TCPNJE"))
+	if !strings.HasPrefix(ev.Display, "From NODEB: NODEA    connect") {
+		t.Fatalf("response display %q", ev.Display)
+	}
+	a.wait(t, "Q SYS count line", 5*time.Second, kindText(link.EvRspIn, "1 link found"))
 	if err := a.SendCommand("NODEB", "q links"); err != nil {
 		t.Fatal(err)
 	}
-	a.wait(t, "Q LINKS response", 5*time.Second, kindText(link.EvRspIn, "NODEA    UP"))
+	a.wait(t, "Q LINKS response", 5*time.Second, kindText(link.EvRspIn, "1 link found"))
 	if err := a.SendCommand("NODEB", "Q FILES"); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +168,7 @@ func TestIntegrationTwoNodes(t *testing.T) {
 	if err := a.SendCommand("NODEB", "SHUTDOWN NOW"); err != nil {
 		t.Fatal(err)
 	}
-	a.wait(t, "unsupported response", 5*time.Second, kindText(link.EvRspIn, "unsupported command: SHUTDOWN NOW"))
+	a.wait(t, "unsupported response", 5*time.Second, kindText(link.EvRspIn, "Invalid command SHUTDOWN"))
 
 	// --- text file A -> B ---
 	text := "First line\n\nThird line with   spaces inside\n" + strings.Repeat("long ", 80) + "end\nlast\n"
@@ -404,26 +412,34 @@ func TestAnswer(t *testing.T) {
 		m, _ := records.NewCommand("NODEA", "ALICE", "NODEB", s)
 		return n.answer(m)
 	}
-	if l := cmd("QUERY SYSTEM"); len(l) != 2 || !strings.Contains(l[0], "gonje") {
+	// QUERY SYSTEM is RSCS's links table (DMT677I); NODEA has never
+	// connected and dials out: "active". No address ("h:1") anywhere.
+	links := []string{
+		"Link                         Line",
+		"Name     Status     Type     Addr LU Name  Logmode  Queueing",
+		"NODEA    active     TCPNJE   ...  ...      ...      fifo",
+		"1 link found",
+	}
+	if l := cmd("QUERY SYSTEM"); strings.Join(l, "|") != strings.Join(links, "|") {
 		t.Fatalf("Q SYS %q", l)
 	}
-	if l := cmd("Q LINKS"); len(l) != 2 || !strings.Contains(l[1], "NODEA") || !strings.Contains(l[1], "DOWN") {
+	if l := cmd("Q LINKS"); strings.Join(l, "|") != strings.Join(links, "|") {
 		t.Fatalf("Q LINKS %q", l)
 	}
-	if l := cmd("Q FILES"); len(l) != 2 {
+	if l := cmd("Q FILES"); len(l) != 2 || l[0] != "0 file(s) received" {
 		t.Fatalf("Q FILES %q", l)
 	}
-	if l := cmd("CP SHUTDOWN"); len(l) != 1 || !strings.Contains(l[0], "unsupported command: CP SHUTDOWN") {
+	if l := cmd("CP SHUTDOWN"); len(l) != 1 || l[0] != "Invalid command CP" {
 		t.Fatalf("other %q", l)
 	}
 	f := &records.NMR{Flag: 0xA0, Type: records.NMRTypeFormatted, Msg: []byte{1}}
-	if l := n.answer(f); !strings.Contains(l[0], "formatted") {
-		t.Fatal("formatted")
+	if l := n.answer(f); len(l) != 1 || l[0] != "Formatted commands are not supported" {
+		t.Fatalf("formatted %q", l)
 	}
 	long := cmd(strings.Repeat("Z", 130))
 	for _, l := range long {
-		if len(l) > records.NMRMaxText {
-			t.Fatalf("response line longer than an NMR allows: %d", len(l))
+		if len(l) > answerWidth {
+			t.Fatalf("response line longer than 63: %d", len(l))
 		}
 	}
 }

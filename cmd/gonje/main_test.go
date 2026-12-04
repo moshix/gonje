@@ -401,6 +401,32 @@ func TestBatchCountsOnlyResponses(t *testing.T) {
 	}
 }
 
+// TestBatchResponseBody: the stdout result of cmd is the response text
+// without its header, from the display text (z/VM RSCS's "From NODE: ")
+// or, for an event without one, the log text.
+func TestBatchResponseBody(t *testing.T) {
+	var stdout, out bytes.Buffer
+	old := batchStdout
+	batchStdout = &stdout
+	defer func() { batchStdout = old }()
+	b := &batch{j: &batchJob{node: "NODEB"}, out: &out, log: logx.Discard()}
+	b.show(link.Event{Kind: link.EvRspIn, Node: "NODEB", Text: "from NODEB to ALICE: 1 link found",
+		Display: "From NODEB: 1 link found"})
+	b.show(link.Event{Kind: link.EvRspIn, Node: "NODEB", Text: "from NODEB to ALICE: CPQ: TIME IS 10:00:00"})
+	if got := stdout.String(); got != "1 link found\nCPQ: TIME IS 10:00:00\n" {
+		t.Fatalf("%q", got)
+	}
+	for in, want := range map[string]string{
+		"From NODEB (MAINT): a: b": "a: b",
+		"From NODEB: x":            "x",
+		"plain":                    "plain",
+	} {
+		if got := responseBody(in); got != want {
+			t.Errorf("responseBody(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // TestOptionFlag: -o is repeatable, keeps the batch syntax working, and
 // -c/-f mark the config file as explicit.
 func TestOptionFlag(t *testing.T) {

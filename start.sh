@@ -1,5 +1,7 @@
 #!/bin/sh
-# Start gonje using the highest-version binary in bin/ that matches this
+# copyright 2026 by moshix
+# 
+# Starts gonje using the highest-version binary in bin/ that matches this
 # machine's OS and CPU. Any arguments are passed through to gonje, e.g.
 #   ./start.sh -c test/nodeA.cnf -split
 set -eu

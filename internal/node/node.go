@@ -1545,8 +1545,11 @@ func (h *handler) NMR(remote string, m *records.NMR) {
 			}
 			n.mu.Unlock()
 		}
-		// L1: a person (or a command) sent it, so it is always shown.
-		n.emit(k, link.L1, remote, fmt.Sprintf("from %s%s: %s", who, to, text))
+		// L1: a person (or a command) sent it, so it is always shown. The
+		// log keeps gonje's own line (sender and addressee); the display
+		// shows it as z/VM RSCS does (rscsDisplay).
+		n.bus.Publish(link.Event{Time: time.Now(), Kind: k, Level: link.L1, Node: remote,
+			Text: fmt.Sprintf("from %s%s: %s", who, to, text), Display: n.rscsDisplay(m, text)})
 		return
 	}
 	n.emit(link.EvCmdIn, link.L1, remote, fmt.Sprintf("from %s: %s", who, text))
@@ -1579,6 +1582,47 @@ const collisionGrace = 2 * time.Second
 // responseWindow is how long after sending a command an incoming
 // level-3 message is shown as its response.
 const responseWindow = 5 * time.Minute
+
+// rscsDisplay is how a received message or command response is shown, in
+// z/VM RSCS's form (RSCS Messages and Codes GC24-6318-74 p.35): DMT170I
+// "From locid: text" from a node (no sender user, or RSCS's "*"), DMT171I
+// "From locid (userid): text" from a user. text is m's cleaned text.
+//
+// Older peers (gonje and 3270BBS before the IBM answer format) began every
+// answer with "<their node>: "; exactly that start is dropped from a line
+// without a sender user, so it reads "From NODEB: 1 link found", not
+// "From NODEB: NODEB: ...". A person's text is never changed.
+//
+// gonje has no local users and shows every message for its node: one
+// addressed to a user other than Options.User keeps its addressee, "From
+// locid (userid) to USER: text" (RSCS would have delivered it to USER).
+func (n *Node) rscsDisplay(m *records.NMR, text string) string {
+	node := strings.ToUpper(clean(strings.TrimSpace(m.FromNode)))
+	user := strings.ToUpper(clean(strings.TrimSpace(m.Sender())))
+	if user == "*" {
+		user = ""
+	}
+	if user == "" {
+		text = strings.TrimPrefix(text, node+": ")
+	}
+	head := rscsFrom(node, user)
+	to := strings.ToUpper(clean(strings.TrimSpace(m.OutUser())))
+	if to != "" && to != "*" && !strings.EqualFold(to, n.opts.User) {
+		head = strings.TrimSuffix(head, ": ") + " to " + to + ": "
+	}
+	return head + text
+}
+
+// rscsFrom is the header z/VM RSCS puts in front of a message or command
+// response from another node (Messages and Codes p.35): DMT170I "From
+// locid: " without a user, DMT171I "From locid (userid): " from a user
+// (one blank before the parenthesis).
+func rscsFrom(node, user string) string {
+	if user == "" {
+		return "From " + node + ": "
+	}
+	return "From " + node + " (" + user + "): "
+}
 
 // clean replaces control characters in text that came from a remote
 // node (EBCDIC X'25' decodes to LF, X'27' to ESC, ...) with '.', so it
