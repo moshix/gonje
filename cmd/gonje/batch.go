@@ -26,6 +26,7 @@ type cliOpts struct {
 	split   optBool
 	version bool
 	wait    int      // -w: seconds to wait for the first command response
+	via     string   // -via: batch target is reached through this direct link
 	mode    string   // "" = interactive, else send|cmd|msg (batch)
 	args    []string // batch operands
 	// opts: the -o strings (config tokens), in order; explicit: -c/-f
@@ -98,20 +99,22 @@ func parseArgs(args []string, stderr io.Writer) (*cliOpts, error) {
 	fs.Var(&o.split, "split", "start in split view (-split=false: single pane; default from config)")
 	fs.BoolVar(&o.version, "v", false, "print the version and exit")
 	fs.IntVar(&o.wait, "w", 4, "batch cmd: seconds to wait for the first response")
+	fs.StringVar(&o.via, "via", "", "batch: reach <node> through this directly linked node")
 	fs.BoolVar(&batchVerbose, "verbose", false, "batch: show progress and other traffic on stderr")
 	fs.Var(&o.opts, "o", "config tokens as in gonje.cnf, in one quoted argument (repeatable); no config file needed")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, `usage: gonje [-c|-f gonje.cnf] [-o key=value ...] [-split=true|false] [-log gonje.log] [-v]
-       gonje [-f gonje.cnf] [-o "..."] -c send <file> <node> <user>
-       gonje [-f gonje.cnf] [-o "..."] -w <secs> -c cmd <node> <command>
-       gonje [-f gonje.cnf] [-o "..."] -c msg <node> <user> <text>
+       gonje [-f gonje.cnf] [-o "..."] [-via <link>] -c send <file> <node> <user>
+       gonje [-f gonje.cnf] [-o "..."] [-via <link>] -w <secs> -c cmd <node> <command>
+       gonje [-f gonje.cnf] [-o "..."] [-via <link>] -c msg <node> <user> <text>
 -o local_node=ME local_port=1750 remote_host_name=PEER remote_host_addr=10.0.0.1
    applies gonje.cnf keys after the config file (which is then optional);
    quotes are optional (they only group several tokens)
 batch mode is quiet: stdout = the result (cmd responses), stderr = errors;
    add -verbose to see progress and other traffic on stderr
 batch exit codes: 0 done, 1 error, 3 interrupted (SIGINT/SIGTERM)
-batch mode needs a direct link to <node> (no routing)
+batch mode dials one link: <node> itself if it is a remote, else the
+   -via <link>, else the via of a route=<node>,<link> or default_route
 `)
 		fs.PrintDefaults()
 	}
@@ -135,13 +138,18 @@ batch mode needs a direct link to <node> (no routing)
 	if o.mode == "" && len(fs.Args()) > 0 && !o.version {
 		return nil, fmt.Errorf("unexpected arguments %q (batch mode is -c send|cmd|msg ...)", fs.Args())
 	}
+	if o.via != "" && o.mode == "" && !o.version {
+		return nil, fmt.Errorf("-via is for batch mode (-c send|cmd|msg ...)")
+	}
 	return o, nil
 }
 
 // batchJob is one validated batch action.
 type batchJob struct {
 	mode  string
-	node  string
+	node  string // the destination node (where the traffic is addressed)
+	via   string // -via: the direct link to reach node through ("" = none)
+	link  string // the one link dialled and watched (set by runBatch)
 	user  string
 	file  string
 	text  string
@@ -160,7 +168,7 @@ type batchJob struct {
 //	cmd  <node> <command text...>
 //	msg  <node> <user> <text...>
 func newBatchJob(o *cliOpts) (*batchJob, error) {
-	j := &batchJob{mode: o.mode, wait: time.Duration(o.wait) * time.Second,
+	j := &batchJob{mode: o.mode, via: o.via, wait: time.Duration(o.wait) * time.Second,
 		quiet: time.Second, grace: time.Second, setup: 60 * time.Second}
 	a := o.args
 	switch o.mode {
@@ -181,7 +189,72 @@ func newBatchJob(o *cliOpts) (*batchJob, error) {
 		j.node, j.user, j.text = a[0], a[1], strings.Join(a[2:], " ")
 	}
 	j.node = strings.ToUpper(j.node)
+	if j.via != "" {
+		v, err := config.NodeName(j.via)
+		if err != nil {
+			return nil, fmt.Errorf("-via: %v", err)
+		}
+		if v == j.node {
+			return nil, fmt.Errorf("-via %s: that is the destination node itself", v)
+		}
+		j.via = v
+	}
 	return j, nil
+}
+
+// batchRoute decides which single link a batch job dials to reach
+// j.node, and returns the config the node is started with. Precedence:
+//
+//  1. -via <link>: an explicit route. A direct link to the destination
+//     is dropped from the (batch-only) copy of the config, so the node's
+//     own routing (direct link first) does not pick it instead.
+//  2. the destination is a configured remote: a direct link.
+//  3. route=<dest>,<via>[,<alt>]: its via (batch mode dials one link
+//     only, so alt is not tried; name it with -via to use it).
+//  4. default_route.
+//
+// The original cfg is never changed: the -via case works on a copy.
+func batchRoute(j *batchJob, cfg *config.Config) (string, *config.Config, error) {
+	if j.node == strings.ToUpper(cfg.LocalNode) {
+		return "", nil, fmt.Errorf("%s is the local node", j.node)
+	}
+	if j.via != "" {
+		if cfg.Remote(j.via) == nil {
+			return "", nil, fmt.Errorf("-via %s: no remote node %s in the configuration (it must be a direct link)", j.via, j.via)
+		}
+		c := *cfg
+		c.Remotes = nil
+		for _, r := range cfg.Remotes {
+			if r.Name != j.node {
+				c.Remotes = append(c.Remotes, r)
+			}
+		}
+		// Only the route this job needs: other routes may name the
+		// dropped direct link, and batch mode uses none of them.
+		c.Routes = []config.Route{{Dest: j.node, Via: j.via}}
+		c.DefaultRoute = ""
+		return j.via, &c, nil
+	}
+	if cfg.Remote(j.node) != nil {
+		return j.node, cfg, nil
+	}
+	for _, rt := range cfg.Routes {
+		if rt.Dest == j.node {
+			return rt.Via, cfg, nil
+		}
+	}
+	if cfg.DefaultRoute != "" {
+		return cfg.DefaultRoute, cfg, nil
+	}
+	return "", nil, fmt.Errorf("no remote node or route for %s in the configuration (use -via <link>)", j.node)
+}
+
+// routeNote is " via LINK" when the job is routed, "" for a direct link.
+func (j *batchJob) routeNote() string {
+	if j.link == "" || j.link == j.node {
+		return ""
+	}
+	return " via " + j.link
 }
 
 // batch runs one job: it dials the one remote (no listener, no UI),
@@ -269,13 +342,17 @@ func responseBody(text string) string {
 func (b *batch) show(ev link.Event) {
 	switch ev.Kind {
 	case link.EvMsgIn, link.EvRspIn, link.EvCmdIn:
-		if ev.Kind == link.EvRspIn && ev.Node == b.j.node {
+		// ev.Node is the link the traffic came in on: for a routed job
+		// the responses of the far node arrive over the via link (as do
+		// the via node's own complaints, e.g. an unknown destination,
+		// which are worth showing too).
+		if ev.Kind == link.EvRspIn && ev.Node == b.j.link {
 			fmt.Fprintln(batchStdout, responseBody(ev.Shown()))
 		} else if batchVerbose {
 			// e.g. NJE38's "Signon of link ... complete" notice
 			fmt.Fprintf(b.out, "%s: %s\n", ev.Node, ev.Shown())
 		}
-		if ev.Node == b.j.node && ev.Kind == link.EvRspIn {
+		if ev.Node == b.j.link && ev.Kind == link.EvRspIn {
 			// Only real responses count (the node classifies a message
 			// addressed to us after our command as one); an unrelated
 			// message is shown but does not end the wait. Counted here
@@ -303,8 +380,8 @@ func (b *batch) waitEvent(timeout time.Duration, match func(link.Event) (bool, e
 		select {
 		case ev := <-b.events:
 			b.show(ev)
-			if b.up && ev.Kind == link.EvLink && ev.Node == b.j.node && strings.HasPrefix(ev.Text, "link down") {
-				return fmt.Errorf("%s: %s", b.j.node, ev.Text)
+			if b.up && ev.Kind == link.EvLink && ev.Node == b.j.link && strings.HasPrefix(ev.Text, "link down") {
+				return fmt.Errorf("%s: %s", b.j.link, ev.Text)
 			}
 			if match != nil {
 				if done, err := match(ev); done || err != nil {
@@ -327,7 +404,7 @@ func (b *batch) waitEvent(timeout time.Duration, match func(link.Event) (bool, e
 // stats returns the live session counters of the link.
 func (b *batch) stats() link.Stats {
 	for _, st := range b.n.Status() {
-		if st.Name == b.j.node {
+		if st.Name == b.j.link {
 			return st.Stats
 		}
 	}
@@ -339,11 +416,14 @@ func runBatch(j *batchJob, cfg *config.Config, log *logx.Logger, out io.Writer, 
 	intr, stop := batchSignals()
 	defer stop()
 	b.intr = intr
-	if cfg.Remote(j.node) == nil {
-		// Batch mode dials the node itself: routed destinations are not
-		// supported (use the via node's name, or the interactive shell).
-		return b.fail(fmt.Sprintf("no remote node %s in the configuration (batch mode needs a direct link)", j.node))
+	// Batch mode dials exactly one link: the node itself, or the link a
+	// route goes through; the traffic is still addressed to j.node and
+	// the via node passes it on (store-and-forward).
+	lk, rcfg, err := batchRoute(j, cfg)
+	if err != nil {
+		return b.fail(err.Error())
 	}
+	j.link, cfg = lk, rcfg
 	// The general "timeout" shortens the signon window if it is smaller.
 	if t := time.Duration(cfg.Timeout) * time.Second; t > 0 && t < j.setup {
 		j.setup = t
@@ -353,7 +433,7 @@ func runBatch(j *batchJob, cfg *config.Config, log *logx.Logger, out io.Writer, 
 	// listens (for the target node only) and keeps redialling every 2-5 s
 	// within the signon window; whichever signs on first wins.
 	opts.Log = log
-	opts.OnlyRemote = j.node
+	opts.OnlyRemote = j.link
 	opts.PreferInbound = true
 	if opts.RetryMin == 0 {
 		opts.RetryMin, opts.RetryMax = 2*time.Second, 5*time.Second
@@ -376,17 +456,21 @@ func runBatch(j *batchJob, cfg *config.Config, log *logx.Logger, out io.Writer, 
 		b.say(fmt.Sprintf("cannot listen on %s:%d (%s); dialling only", cfg.LocalIP, cfg.LocalPort, why))
 	}
 	b.n.Start()
-	err := b.waitEvent(j.setup, func(ev link.Event) (bool, error) {
-		if ev.Kind == link.EvLink && ev.Node == j.node && strings.HasPrefix(ev.Text, "connect failed") {
-			b.say(j.node + ": " + ev.Text) // progress; we keep trying
+	err = b.waitEvent(j.setup, func(ev link.Event) (bool, error) {
+		if ev.Kind == link.EvLink && ev.Node == j.link && strings.HasPrefix(ev.Text, "connect failed") {
+			b.say(j.link + ": " + ev.Text) // progress; we keep trying
 		}
-		return ev.Kind == link.EvLink && ev.Node == j.node && strings.HasPrefix(ev.Text, "link up"), nil
+		return ev.Kind == link.EvLink && ev.Node == j.link && strings.HasPrefix(ev.Text, "link up"), nil
 	}, nil)
 	if err != nil {
-		return b.fail(fmt.Sprintf("connect: no signon with %s: %v", j.node, err))
+		return b.fail(fmt.Sprintf("connect: no signon with %s: %v", j.link, err))
 	}
 	b.up = true
-	b.say("connected to " + j.node)
+	if j.link == j.node {
+		b.say("connected to " + j.node)
+	} else {
+		b.say(fmt.Sprintf("connected to %s (route to %s)", j.link, j.node))
+	}
 	switch j.mode {
 	case "send":
 		return b.send()
@@ -407,7 +491,9 @@ func (b *batch) msg() int {
 		return b.fail("message not sent: " + err.Error())
 	}
 	_ = b.waitEvent(b.j.grace, nil, nil) // keep showing inbound traffic
-	b.say(fmt.Sprintf("message sent to %s/%s", b.j.node, strings.ToUpper(b.j.user)))
+	// For a routed job "sent" means handed to the via node; NJE has no
+	// end-to-end receipt for messages.
+	b.say(fmt.Sprintf("message sent to %s/%s%s", b.j.node, strings.ToUpper(b.j.user), b.j.routeNote()))
 	return 0
 }
 
@@ -436,7 +522,7 @@ func (b *batch) cmd() int {
 	if err := b.waitEvent(30*time.Second, nil, func() bool { return b.stats().CmdsOut > before }); err != nil {
 		return b.fail("command not sent: " + err.Error())
 	}
-	b.say("command sent to " + b.j.node + ", waiting for responses")
+	b.say("command sent to " + b.j.node + b.j.routeNote() + ", waiting for responses")
 	sent := time.Now()
 	// The deadline is only a safety cap for a node that never stops
 	// talking; the tick below normally ends the wait (see cmdDone).
@@ -467,7 +553,7 @@ func (b *batch) send() int {
 	timeout := 60*time.Second + time.Duration(size/(20<<10))*time.Second
 	unconfirmed := false
 	err = b.waitEvent(timeout, func(ev link.Event) (bool, error) {
-		if ev.Node != b.j.node {
+		if ev.Node != b.j.link { // file events name the link they use
 			return false, nil
 		}
 		switch {
@@ -480,7 +566,7 @@ func (b *batch) send() int {
 		case ev.Kind == link.EvError && strings.Contains(ev.Text, "file "+f.Name+" failed"):
 			return true, fmt.Errorf("%s", ev.Text)
 		case ev.Kind == link.EvStream && strings.Contains(ev.Text, "stays queued"):
-			return true, fmt.Errorf("transfer refused by %s", b.j.node)
+			return true, fmt.Errorf("transfer refused by %s", b.j.link)
 		}
 		return false, nil
 	}, nil)
@@ -488,10 +574,10 @@ func (b *batch) send() int {
 		return b.fail(err.Error())
 	}
 	if unconfirmed {
-		b.say(fmt.Sprintf("%s sent to %s/%s (peer did not confirm receipt)", f.Name, f.ToNode, f.ToUser))
+		b.say(fmt.Sprintf("%s sent to %s/%s%s (peer did not confirm receipt)", f.Name, f.ToNode, f.ToUser, b.j.routeNote()))
 		return 0
 	}
-	b.say(fmt.Sprintf("%s sent to %s/%s (%d records)", f.Name, f.ToNode, f.ToUser, len(f.Records)))
+	b.say(fmt.Sprintf("%s sent to %s/%s%s (%d records)", f.Name, f.ToNode, f.ToUser, b.j.routeNote(), len(f.Records)))
 	return 0
 }
 

@@ -390,7 +390,7 @@ func TestBatchCountsOnlyResponses(t *testing.T) {
 	batchVerbose = true
 	defer func() { batchVerbose = false }()
 	var out bytes.Buffer
-	b := &batch{j: &batchJob{node: "NODEB"}, out: &out, log: logx.Discard()}
+	b := &batch{j: &batchJob{node: "NODEB", link: "NODEB"}, out: &out, log: logx.Discard()}
 	b.show(link.Event{Kind: link.EvMsgIn, Node: "NODEB", Text: "Signon of link NODEA complete"})
 	if b.got != 0 || !strings.Contains(out.String(), "Signon of link") {
 		t.Fatalf("message counted: %d\n%s", b.got, out.String())
@@ -409,7 +409,7 @@ func TestBatchResponseBody(t *testing.T) {
 	old := batchStdout
 	batchStdout = &stdout
 	defer func() { batchStdout = old }()
-	b := &batch{j: &batchJob{node: "NODEB"}, out: &out, log: logx.Discard()}
+	b := &batch{j: &batchJob{node: "NODEB", link: "NODEB"}, out: &out, log: logx.Discard()}
 	b.show(link.Event{Kind: link.EvRspIn, Node: "NODEB", Text: "from NODEB to ALICE: 1 link found",
 		Display: "From NODEB: 1 link found"})
 	b.show(link.Event{Kind: link.EvRspIn, Node: "NODEB", Text: "from NODEB to ALICE: CPQ: TIME IS 10:00:00"})

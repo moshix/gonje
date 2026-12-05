@@ -90,6 +90,7 @@ remote.
 | `-log <file>` | log file (gonje.log) |
 | `-v` | print `gonje <version>` and exit |
 | `-w <s>` | batch `cmd`: seconds to wait for the first response (4) |
+| `-via <node>` | batch: reach the target through this directly linked node |
 
 `-o` takes the same `key=value` tokens as gonje.cnf (separated by
 spaces or commas; `remote_host_name` starts a remote block):
@@ -314,6 +315,8 @@ public address.
 
 - A direct link wins, then a `route` (via, or alt when via is down),
   then `default_route`.
+- Batch mode uses the same routes, or `-via <node>` on the command line
+  (see [Nodes beyond a direct link](#nodes-beyond-a-direct-link)).
 - Messages, commands and files for other nodes are forwarded
   (store-and-forward) with their origin unchanged, never back over the
   link they came in on. Files carry a hop count (at most 16). A message
@@ -362,16 +365,42 @@ gonje.cnf is needed (`local_node` is required):
     gonje -c send file.txt NODEID USERID
     gonje -c cmd NODEID cp q users       # waits for responses (-w <s>, 4)
     gonje -c msg NODEID USERID hello how are you?
+    gonje -via HOUCICS -c msg FARNODE USERID hi   # FARNODE is behind HOUCICS
     gonje -v                             # prints "gonje <version>"
 
 | Item | Detail |
 |---|---|
 | config | `gonje.cnf`, or `-f <file>` |
-| target | must be a directly linked remote (no routing) |
+| target | a directly linked remote, or a node behind one (see below) |
 | connect | dials the node and also listens for its call. If the port is busy (for example, the interactive gonje is running), it only dials and says who has the port |
 | `cmd` | ends 1 s after the last response, or after `-w` seconds without any |
 | end | the link is closed without signoff |
 | exit code | 0 done, 1 error, 3 interrupted (SIGINT/SIGTERM) |
+
+### Nodes beyond a direct link
+
+Batch mode dials exactly one link. For a node that is not directly
+linked it dials the node in front of it and addresses the message,
+command or file to the far node; that node passes it on. The link is
+picked in this order:
+
+1. `-via <node>`: always this link, even if the target is also a
+   configured remote.
+2. the target is a configured remote: the direct link.
+3. `route=<target>,<via>[,<alt>]` (in gonje.cnf or with `-o`): the
+   `via` link. `alt` is not tried; name it with `-via` instead.
+4. `default_route`.
+
+```
+gonje -via HOUCICS -c cmd FARNODE Q SYS
+gonje -o route=FARNODE,HOUCICS -c send report.txt FARNODE HERC01
+```
+
+The via node must be a defined remote and must know how to reach the
+target. `cmd` prints the responses that come back over the link,
+including any error from the via node (for example an unknown node).
+For `msg`, "sent" means the via node took it; NJE has no end-to-end
+receipt. Like `-w`, `-via` must come before `-c`.
 
 ### Example: a sendfile script
 
