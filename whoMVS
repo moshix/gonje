@@ -1,0 +1,2 @@
+#!/bin/sh
+gonje -o local_node=MOSHIX local_IP=127.0.0.1 local_port=1750 remote_host_name=HOUCICS remote_host_addr=127.0.0.1 remote_host_port=4002 remote_keepalive=10 remote_buffersize=8192 -c cmd HOUCICS D T | fold -s -w 90
